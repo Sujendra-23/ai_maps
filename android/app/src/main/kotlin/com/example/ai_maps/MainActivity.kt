@@ -1,0 +1,5 @@
+package com.example.ai_maps
+
+import io.flutter.embedding.android.FlutterActivity
+
+class MainActivity : FlutterActivity()

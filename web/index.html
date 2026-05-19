@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="ai_maps">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>ai_maps</title>
+  <link rel="manifest" href="manifest.json">
+  <script src="https://maps.googleapis.com/maps/api/js?key=GOOGLE_MAPS_API_KEY_PLACEHOLDER&v=weekly&libraries=places"></script>
+  <script>
+    window.getCurrentLocation = function(callback) {
+      if (!navigator.geolocation) { callback(null, null); return; }
+      navigator.geolocation.getCurrentPosition(
+        function(pos) { callback(pos.coords.latitude, pos.coords.longitude); },
+            function(err) { console.error('Location error:', err.message || ('code ' + err.code)); callback(null, null); },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    };
+
+    window.startLocationWatch = function(callback) {
+      if (!navigator.geolocation) { console.error('Geolocation not supported'); return -1; }
+      return navigator.geolocation.watchPosition(
+        function(pos) { callback(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy); },
+        function(err) { console.error('Geolocation error:', err.message); },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    };
+
+    window.stopLocationWatch = function(watchId) {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  </script>
+  <script>
+    // Keep the current sheet height available to Flutter/JS hooks without disabling
+    // the visible map area. Map interaction is blocked only while the pointer is
+    // actually over the planner sheet.
+    window.setSheetFraction = function(fraction) {
+      window.__plannerSheetFraction = fraction;
+    };
+
+    window.__mapInteractionBlocked = false;
+    window.setMapInteractionBlocked = function(blocked) {
+      window.__mapInteractionBlocked = !!blocked;
+      var mapEl = document.querySelector('.gm-style');
+      if (!mapEl) return;
+      mapEl.style.pointerEvents = window.__mapInteractionBlocked ? 'none' : 'auto';
+    };
+
+    (function waitForMap() {
+      var mapEl = document.querySelector('.gm-style');
+      if (!mapEl) { setTimeout(waitForMap, 300); return; }
+      mapEl.style.pointerEvents = window.__mapInteractionBlocked ? 'none' : 'auto';
+    })();
+
+    // Geocode a place name.
+    // Strategy: Places Text Search (exact business lookup) → Google Geocoder → Photon → Nominatim.
+    // bbox: { minLat, maxLat, minLng, maxLng } — constrains results to the route corridor.
+
+    function inBbox(lat, lng, bbox) {
+      if (!bbox) return true;
+      return lat >= bbox.minLat && lat <= bbox.maxLat && lng >= bbox.minLng && lng <= bbox.maxLng;
+    }
+
+    // Reuse a single hidden div as the PlacesService attribution container.
+    var _placesDiv = null;
+    function getPlacesService() {
+      if (!google.maps.places || !google.maps.places.PlacesService) return null;
+      if (!_placesDiv) {
+        _placesDiv = document.createElement('div');
+        _placesDiv.style.display = 'none';
+        document.body.appendChild(_placesDiv);
+      }
+      return new google.maps.places.PlacesService(_placesDiv);
+    }
+
+    // Fetch a real photo URL for a place using Places Text Search + photo reference.
+    window.getPlacePhoto = function(placeName, callback) {
+      try {
+        var svc = getPlacesService();
+        if (!svc) { callback(null); return; }
+        svc.textSearch(
+          { query: placeName, fields: ['photos', 'geometry', 'name'] },
+          function(results, status) {
+            if (status === google.maps.places.PlacesServiceStatus.OK &&
+                results && results[0] && results[0].photos && results[0].photos.length > 0) {
+              try {
+                var url = results[0].photos[0].getUrl({ maxWidth: 900, maxHeight: 500 });
+                callback(url);
+              } catch (_) { callback(null); }
+            } else {
+              callback(null);
+            }
+          }
+        );
+      } catch (e) { callback(null); }
+    };
+
+    // Google Places Text Search — most accurate for real business POIs.
+    function placesTextSearch(name, bbox) {
+      return new Promise(function(resolve) {
+        try {
+          var svc = getPlacesService();
+          if (!svc) { resolve(null); return; }
+          var req = { query: name, fields: ['geometry'] };
+          if (bbox) {
+            req.bounds = new google.maps.LatLngBounds(
+              { lat: bbox.minLat, lng: bbox.minLng },
+              { lat: bbox.maxLat, lng: bbox.maxLng }
+            );
+          }
+          svc.textSearch(req, function(results, status) {
+            if (status === google.maps.places.PlacesServiceStatus.OK && results && results[0]) {
+              var loc = results[0].geometry.location;
+              var rlat = loc.lat(), rlng = loc.lng();
+              resolve(inBbox(rlat, rlng, bbox) ? { lat: rlat, lng: rlng } : null);
+            } else {
+              resolve(null);
+            }
+          });
+        } catch (_) { resolve(null); }
+      });
+    }
+
+    async function geocodeByName(name, nearLat, nearLng, bbox) {
+      if (!name) return null;
+
+      // 1. Google Places Text Search — real business database, correct building-level coords
+      try {
+        var r1 = await placesTextSearch(name, bbox);
+        if (r1) return r1;
+      } catch (_) {}
+
+      // 2. Google Geocoder — good for city/address strings
+      try {
+        var geocoder = new google.maps.Geocoder();
+        var opts = { address: name };
+        if (bbox) opts.bounds = { north: bbox.maxLat, south: bbox.minLat, east: bbox.maxLng, west: bbox.minLng };
+        var result = await geocoder.geocode(opts);
+        var r2 = result && result.results && result.results[0];
+        if (r2) {
+          var glat = r2.geometry.location.lat(), glng = r2.geometry.location.lng();
+          if (inBbox(glat, glng, bbox)) return { lat: glat, lng: glng };
+        }
+      } catch (_) {}
+
+      // 3. Photon (Komoot OSM) — free fallback
+      try {
+        var url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(name) + '&limit=5&lang=en';
+        if (nearLat != null && nearLng != null) url += '&lat=' + nearLat + '&lon=' + nearLng;
+        if (bbox) url += '&bbox=' + bbox.minLng + ',' + bbox.minLat + ',' + bbox.maxLng + ',' + bbox.maxLat;
+        var resp = await fetch(url);
+        var data = await resp.json();
+        var feats = data && data.features;
+        if (feats) {
+          for (var fi = 0; fi < feats.length; fi++) {
+            var feat = feats[fi];
+            if (feat && feat.geometry && feat.geometry.coordinates) {
+              var plat = feat.geometry.coordinates[1], plng = feat.geometry.coordinates[0];
+              if (inBbox(plat, plng, bbox)) return { lat: plat, lng: plng };
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 4. Nominatim — last resort with bounded viewbox
+      try {
+        var nUrl = 'https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(name) +
+          '&format=json&limit=1&addressdetails=0';
+        if (bbox) {
+          nUrl += '&viewbox=' + bbox.minLng+','+bbox.maxLat+','+bbox.maxLng+','+bbox.minLat+'&bounded=1';
+        } else if (nearLat != null && nearLng != null) {
+          nUrl += '&viewbox=' + (nearLng-2)+','+(nearLat+2)+','+(nearLng+2)+','+(nearLat-2)+'&bounded=0';
+        }
+        var nResp = await fetch(nUrl, { headers: { 'Accept-Language': 'en' } });
+        var nData = await nResp.json();
+        if (nData && nData[0]) return { lat: parseFloat(nData[0].lat), lng: parseFloat(nData[0].lon) };
+      } catch (_) {}
+
+      return null;
+    }
+
+    window.verifyRoutePlan = function(routeJson, callback) {
+      (async function() {
+        try {
+          var plan = JSON.parse(routeJson);
+          var stops = Array.isArray(plan.stops) ? plan.stops : [];
+
+          var startStop = stops[0], endStop = stops[stops.length - 1];
+          var midLat = startStop && endStop ? (startStop.lat + endStop.lat) / 2 : null;
+          var midLng = startStop && endStop ? (startStop.lng + endStop.lng) / 2 : null;
+
+          // Build an adaptive bounding box around the route corridor.
+          // Buffer scales with route span so short trips get tight boxes, long trips stay valid.
+          var routeBbox = null;
+          if (startStop && endStop) {
+            var latSpan = Math.abs(startStop.lat - endStop.lat);
+            var lngSpan = Math.abs(startStop.lng - endStop.lng);
+            var buf = Math.max(1.5, Math.max(latSpan, lngSpan) * 0.4);
+            routeBbox = {
+              minLat: Math.min(startStop.lat, endStop.lat) - buf,
+              maxLat: Math.max(startStop.lat, endStop.lat) + buf,
+              minLng: Math.min(startStop.lng, endStop.lng) - buf,
+              maxLng: Math.max(startStop.lng, endStop.lng) + buf
+            };
+          }
+
+          var verifiedStops = [];
+          for (var i = 0; i < stops.length; i++) {
+            var stop = stops[i];
+            var isEndpoint = stop.type === 'start' || stop.type === 'end';
+
+            var geo = null;
+            if (!isEndpoint) {
+              // Waypoints: geocode within route bounding box for accuracy
+              geo = await geocodeByName(stop.name, midLat, midLng, routeBbox);
+            } else {
+              // Endpoints: geocode without bbox restriction
+              geo = await geocodeByName(stop.name, null, null, null);
+            }
+
+            verifiedStops.push({
+              name: stop.name,
+              type: stop.type,
+              description: stop.description,
+              detour: stop.detour || 'None',
+              lat: geo ? geo.lat : stop.lat,
+              lng: geo ? geo.lng : stop.lng
+            });
+          }
+
+          callback(JSON.stringify({
+            origin: plan.origin,
+            destination: plan.destination,
+            total_distance: plan.total_distance,
+            total_time: plan.total_time,
+            summary: plan.summary,
+            stops: verifiedStops
+          }), null);
+        } catch (e) {
+          callback(null, e && e.message ? e.message : String(e));
+        }
+      })();
+    };
+
+    // Speech recognition
+    window.startSpeechRecognition = function(onResult, onEnd) {
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { onEnd('not-supported'); return null; }
+      var r = new SR();
+      r.lang = 'en-US';
+      r.interimResults = false;
+      r.maxAlternatives = 1;
+      r.onresult = function(e) { onResult(e.results[0][0].transcript); };
+      r.onerror  = function(e) { onEnd(e.error); };
+      r.onend    = function()  { onEnd(''); };
+      r.start();
+      return r;
+    };
+    window.stopSpeechRecognition = function(r) {
+      if (r) try { r.abort(); } catch(e) {}
+    };
+  </script>
+  <script>
+    window.fetchOSRMRoute = function(coordsStr, callback) {
+      var url = 'https://router.project-osrm.org/route/v1/driving/' + coordsStr + '?overview=full&geometries=geojson';
+      fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
+            console.error('OSRM bad response:', data);
+            callback([]);
+            return;
+          }
+          var coords = data.routes[0].geometry.coordinates;
+          var out = [];
+          for (var i = 0; i < coords.length; i++) {
+            out.push(coords[i][1]); // lat (GeoJSON is [lng, lat])
+            out.push(coords[i][0]); // lng
+          }
+          console.log('OSRM ok, points:', coords.length);
+          callback(out);
+        })
+        .catch(function(e) {
+          console.error('OSRM error:', e);
+          callback([]);
+        });
+    };
+  </script>
+</head>
+<body>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
