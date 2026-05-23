@@ -1,0 +1,7 @@
+name = "ai-maps-proxy"
+main = "index.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+# GROQ_API_KEY is stored as a secret — never in this file.
+# Set it once with:  wrangler secret put GROQ_API_KEY

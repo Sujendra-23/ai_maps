@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:ui' as ui;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,12 +8,14 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:js' as js;
+import '../providers/auth_provider.dart';
 import '../providers/route_provider.dart';
 import '../models/stop.dart';
 import '../models/route_plan.dart';
 import '../services/maps_service.dart';
 import '../theme.dart';
 import '../widgets/chat_sheet.dart';
+import 'itinerary_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -34,7 +37,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   MapType _mapType = MapType.normal;
   bool _showMapTypes = false;
   bool _mapGesturesEnabled = true;
+  bool _trafficEnabled = false;
   final _sheetController = DraggableScrollableController();
+  double _sheetSize = 0.42;
 
   static const _defaultCamera = CameraPosition(
     target: LatLng(20, 0),
@@ -83,7 +88,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _onSheetChanged() {
     if (!_sheetController.isAttached) return;
-    js.context.callMethod('setSheetFraction', [_sheetController.size]);
+    _setMapGesturesBlocked(_sheetController.size >= 0.80);
+    final s = _sheetController.size;
+    if (s != _sheetSize) setState(() => _sheetSize = s);
   }
 
   @override
@@ -139,14 +146,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             markers: _markers,
             polylines: _polylines,
             mapType: _mapType,
+            trafficEnabled: _trafficEnabled,
             myLocationEnabled: false,
-            zoomControlsEnabled: false,
+            zoomControlsEnabled: true,
+            compassEnabled: true,
+            buildingsEnabled: true,
             zoomGesturesEnabled: _mapGesturesEnabled,
             scrollGesturesEnabled: _mapGesturesEnabled,
             rotateGesturesEnabled: _mapGesturesEnabled,
             tiltGesturesEnabled: _mapGesturesEnabled,
             mapToolbarEnabled: false,
-            compassEnabled: false,
             onTap: (_) {
               if (_showMapTypes) setState(() => _showMapTypes = false);
             },
@@ -177,6 +186,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _RecenterButton(onTap: _recenter),
                     const SizedBox(width: 8),
                   ],
+                  const _AuthButton(),
+                  const SizedBox(width: 8),
+                  _ItineraryButton(
+                    onTap: () => Navigator.push(
+                      context,
+                      PageRouteBuilder(
+                        pageBuilder: (_, __, ___) =>
+                            const ItineraryScreen(),
+                        transitionsBuilder: (_, anim, __, child) =>
+                            FadeTransition(opacity: anim, child: child),
+                        transitionDuration:
+                            const Duration(milliseconds: 300),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   _LayersButton(
                     active: _showMapTypes,
                     onTap: () => setState(() => _showMapTypes = !_showMapTypes),
@@ -191,6 +216,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               right: 16,
               child: _MapTypePanel(
                 current: _mapType,
+                trafficEnabled: _trafficEnabled,
                 onSelect: (type) {
                   setState(() {
                     _mapType = type;
@@ -198,12 +224,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   });
                   _applyMapStyle();
                 },
+                onTrafficToggle: () => setState(() => _trafficEnabled = !_trafficEnabled),
               ).animate().fadeIn(duration: 200.ms).slideY(begin: -0.1, end: 0),
             ),
-          // Start / Stop navigation button
+          // Start / Stop navigation button — floats just above the sheet
           if (hasRoute)
-            Positioned(
-              bottom: MediaQuery.of(context).size.height * 0.43,
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+              bottom: MediaQuery.of(context).size.height * _sheetSize + 12,
               left: 24,
               right: 24,
               child: _NavButton(
@@ -213,7 +242,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ChatSheet(
             sheetController: _sheetController,
-            onPointerOverSheetChanged: _setMapGesturesBlocked,
           ),
         ],
       ),
@@ -232,7 +260,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final enabled = !blocked;
     if (_mapGesturesEnabled == enabled) return;
     setState(() => _mapGesturesEnabled = enabled);
-    js.context.callMethod('setMapInteractionBlocked', [blocked]);
+    try {
+      js.context.callMethod('setMapInteractionBlocked', [blocked]);
+    } catch (_) {}
   }
 
   void _startNavigation() {
@@ -339,8 +369,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _polylines.add(Polyline(
           polylineId: const PolylineId('route'),
           points: roadPoints,
-          color: const Color(0xFF185FA5),
-          width: 5,
+          color: AppColors.primary,
+          width: 6,
         ));
       }
     });
@@ -478,6 +508,211 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
+// ── Auth ─────────────────────────────────────────────────────────────────────
+
+class _AuthButton extends ConsumerWidget {
+  const _AuthButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authAsync = ref.watch(authStateProvider);
+
+    void showSignOutDialog(User user) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(
+            user.displayName ?? 'Signed in',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            user.email ?? '',
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: AppColors.textDim)),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                ref.read(authServiceProvider).signOut();
+              },
+              child: const Text('Sign out',
+                  style: TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return authAsync.when(
+      loading: () => const SizedBox(
+        width: 36,
+        height: 36,
+        child: Padding(
+          padding: EdgeInsets.all(9),
+          child: CircularProgressIndicator(
+              strokeWidth: 2, color: AppColors.primaryLight),
+        ),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (user) => user == null
+          ? _SignInButton(
+              onTap: () async {
+                try {
+                  await ref.read(authServiceProvider).signInWithGoogle();
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Sign-in failed: $e'),
+                        backgroundColor: Colors.red.shade800,
+                        duration: const Duration(seconds: 6),
+                      ),
+                    );
+                  }
+                }
+              })
+          : _AvatarButton(
+              photoUrl: user.photoURL,
+              displayName: user.displayName,
+              email: user.email,
+              onTap: () => showSignOutDialog(user),
+            ),
+    );
+  }
+}
+
+class _SignInButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _SignInButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border, width: 0.5),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.4),
+                blurRadius: 12,
+                offset: const Offset(0, 2))
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ShaderMask(
+              shaderCallback: (b) => const LinearGradient(
+                colors: [Color(0xFF4285F4), Color(0xFF34A853)],
+              ).createShader(b),
+              child: const Text('G',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: Colors.white)),
+            ),
+            const SizedBox(width: 6),
+            const Text('Sign in',
+                style: TextStyle(
+                    color: AppColors.primaryLight,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
+  }
+}
+
+class _AvatarButton extends StatelessWidget {
+  final String? photoUrl;
+  final String? displayName;
+  final String? email;
+  final VoidCallback onTap;
+  const _AvatarButton(
+      {this.photoUrl, this.displayName, this.email, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = (displayName?.isNotEmpty == true
+            ? displayName![0]
+            : email?.isNotEmpty == true
+                ? email![0]
+                : '?')
+        .toUpperCase();
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.primary, width: 1.5),
+          color: AppColors.primaryDeep,
+          image: photoUrl != null
+              ? DecorationImage(
+                  image: NetworkImage(photoUrl!), fit: BoxFit.cover)
+              : null,
+          boxShadow: [
+            BoxShadow(
+                color: AppColors.primary.withOpacity(0.3),
+                blurRadius: 8,
+                offset: const Offset(0, 2))
+          ],
+        ),
+        child: photoUrl == null
+            ? Center(
+                child: Text(initial,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14)),
+              )
+            : null,
+      ),
+    ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
+  }
+}
+
+class _ItineraryButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _ItineraryButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border, width: 0.5),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.4),
+                blurRadius: 12,
+                offset: const Offset(0, 2))
+          ],
+        ),
+        child: const Icon(Icons.calendar_month_rounded,
+            size: 18, color: Color(0xFFBBB3FF)),
+      ),
+    ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
+  }
+}
+
 class _LayersButton extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
@@ -520,8 +755,15 @@ class _LayersButton extends StatelessWidget {
 
 class _MapTypePanel extends StatelessWidget {
   final MapType current;
+  final bool trafficEnabled;
   final void Function(MapType) onSelect;
-  const _MapTypePanel({required this.current, required this.onSelect});
+  final VoidCallback onTrafficToggle;
+  const _MapTypePanel({
+    required this.current,
+    required this.trafficEnabled,
+    required this.onSelect,
+    required this.onTrafficToggle,
+  });
 
   static const _types = [
     (
@@ -769,6 +1011,76 @@ class _MapTypePanel extends StatelessWidget {
               );
             }).toList(),
           ),
+          const SizedBox(height: 10),
+          Divider(height: 1, thickness: 0.5, color: AppColors.divider),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: onTrafficToggle,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: trafficEnabled
+                        ? const Color(0xFFB71C1C).withOpacity(0.2)
+                        : AppColors.card,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: trafficEnabled
+                          ? const Color(0xFFE53935)
+                          : AppColors.border,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.traffic_rounded,
+                    size: 14,
+                    color: trafficEnabled
+                        ? const Color(0xFFE53935)
+                        : AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Traffic',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: trafficEnabled
+                        ? AppColors.text
+                        : AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 36,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: trafficEnabled
+                        ? const Color(0xFFE53935)
+                        : AppColors.border,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: AnimatedAlign(
+                    duration: const Duration(milliseconds: 200),
+                    alignment: trafficEnabled
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      margin: const EdgeInsets.all(2),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -804,12 +1116,26 @@ class _Logo extends StatelessWidget {
             ).createShader(b),
             child: const Icon(Icons.route_rounded, color: Colors.white, size: 17),
           ),
-          const SizedBox(width: 6),
-          const Text('AIMaps',
-              style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15,
-                  color: AppColors.text)),
+          const SizedBox(width: 7),
+          ShaderMask(
+            shaderCallback: (b) => const LinearGradient(
+              colors: [Colors.white, AppColors.primaryLight],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ).createShader(b),
+            child: const Text('AIMaps',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: Colors.white)),
+          ),
+          const SizedBox(width: 5),
+          Icon(Icons.auto_awesome_rounded,
+                  size: 11, color: AppColors.primaryLight.withOpacity(0.75))
+              .animate(onPlay: (c) => c.repeat(reverse: true))
+              .fadeIn(duration: 1400.ms)
+              .then()
+              .fadeOut(duration: 1400.ms),
         ],
       ),
     );

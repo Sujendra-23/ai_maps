@@ -31,7 +31,25 @@
 
   <title>ai_maps</title>
   <link rel="manifest" href="manifest.json">
-  <script src="https://maps.googleapis.com/maps/api/js?key=GOOGLE_MAPS_API_KEY_PLACEHOLDER&v=weekly&libraries=places"></script>
+  <script src="config.js"></script>
+  <script>
+    // Queue any Places calls until Maps API is fully loaded.
+    window._mapsReady = false;
+    window._mapsQueue = [];
+    window._onMapsReady = function() {
+      window._mapsReady = true;
+      window._mapsQueue.forEach(function(fn) { fn(); });
+      window._mapsQueue = [];
+    };
+    function withMaps(fn) {
+      if (window._mapsReady) { fn(); } else { window._mapsQueue.push(fn); }
+    }
+
+    var s = document.createElement('script');
+    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + window.MAPS_API_KEY +
+            '&v=weekly&libraries=places,marker&callback=_onMapsReady&loading=async';
+    document.head.appendChild(s);
+  </script>
   <script>
     window.getCurrentLocation = function(callback) {
       if (!navigator.geolocation) { callback(null, null); return; }
@@ -56,26 +74,40 @@
     };
   </script>
   <script>
-    // Keep the current sheet height available to Flutter/JS hooks without disabling
-    // the visible map area. Map interaction is blocked only while the pointer is
-    // actually over the planner sheet.
-    window.setSheetFraction = function(fraction) {
-      window.__plannerSheetFraction = fraction;
-    };
-
     window.__mapInteractionBlocked = false;
+    window.__mapBlockers = 0;
+
     window.setMapInteractionBlocked = function(blocked) {
-      window.__mapInteractionBlocked = !!blocked;
-      var mapEl = document.querySelector('.gm-style');
-      if (!mapEl) return;
-      mapEl.style.pointerEvents = window.__mapInteractionBlocked ? 'none' : 'auto';
+      window.__mapBlockers = Math.max(0, window.__mapBlockers + (blocked ? 1 : -1));
+      var active = window.__mapBlockers > 0;
+      window.__mapInteractionBlocked = active;
+      var gm = document.querySelector('.gm-style');
+      if (gm) gm.style.pointerEvents = active ? 'none' : 'auto';
+      var pv = document.querySelector('flt-platform-view');
+      if (pv) pv.style.pointerEvents = active ? 'none' : '';
     };
 
     (function waitForMap() {
       var mapEl = document.querySelector('.gm-style');
       if (!mapEl) { setTimeout(waitForMap, 300); return; }
-      mapEl.style.pointerEvents = window.__mapInteractionBlocked ? 'none' : 'auto';
+      var active = window.__mapBlockers > 0;
+      mapEl.style.pointerEvents = active ? 'none' : 'auto';
     })();
+
+    // Document-level capture wheel guard.
+    // When the detail sheet (or any blocker) is open, intercept wheel events
+    // whose target is inside flt-platform-view before they reach the Maps API.
+    // Flutter processes wheel events on window (fires before document capture),
+    // so the modal's SingleChildScrollView still scrolls normally.
+    document.addEventListener('wheel', function(e) {
+      if (!window.__mapInteractionBlocked) return;
+      var pv = document.querySelector('flt-platform-view');
+      if (!pv) return;
+      if (pv === e.target || pv.contains(e.target)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, { passive: false, capture: true });
 
     // Geocode a place name.
     // Strategy: Places Text Search (exact business lookup) → Google Geocoder → Photon → Nominatim.
@@ -86,63 +118,141 @@
       return lat >= bbox.minLat && lat <= bbox.maxLat && lng >= bbox.minLng && lng <= bbox.maxLng;
     }
 
-    // Reuse a single hidden div as the PlacesService attribution container.
-    var _placesDiv = null;
-    function getPlacesService() {
-      if (!google.maps.places || !google.maps.places.PlacesService) return null;
-      if (!_placesDiv) {
-        _placesDiv = document.createElement('div');
-        _placesDiv.style.display = 'none';
-        document.body.appendChild(_placesDiv);
-      }
-      return new google.maps.places.PlacesService(_placesDiv);
-    }
+    // ── New Places API (google.maps.places.Place) ────────────────────────────
+    // PlacesService was deprecated March 2025 and blocked for new API keys.
 
-    // Fetch a real photo URL for a place using Places Text Search + photo reference.
-    window.getPlacePhoto = function(placeName, callback) {
-      try {
-        var svc = getPlacesService();
-        if (!svc) { callback(null); return; }
-        svc.textSearch(
-          { query: placeName, fields: ['photos', 'geometry', 'name'] },
-          function(results, status) {
-            if (status === google.maps.places.PlacesServiceStatus.OK &&
-                results && results[0] && results[0].photos && results[0].photos.length > 0) {
-              try {
-                var url = results[0].photos[0].getUrl({ maxWidth: 900, maxHeight: 500 });
-                callback(url);
-              } catch (_) { callback(null); }
-            } else {
-              callback(null);
-            }
+    // Fetch rich place details — callback style matching verifyRoutePlan.
+    // lat/lng are the stop's GPS coordinates; used as locationBias so we always
+    // find the correct branch/instance of the place near the route.
+    window.getPlaceDetails = function(placeName, lat, lng, callback) {
+      var done = false;
+      function finish(v) { if (!done) { done = true; callback(v); } }
+
+      // Guard: if Maps never becomes ready (e.g. blocked key), resolve quickly.
+      var guard = setTimeout(function() {
+        console.warn('getPlaceDetails: Maps not ready after 5s for:', placeName);
+        finish(null);
+      }, 5000);
+
+      withMaps(function() {
+        clearTimeout(guard);
+        if (done) return;
+
+        // Bail early if the new Places API isn't loaded.
+        if (!window.google || !google.maps.places ||
+            typeof google.maps.places.Place.searchByText !== 'function') {
+          console.warn('getPlaceDetails: Place.searchByText unavailable');
+          finish(null);
+          return;
+        }
+
+        var req = {
+          textQuery: placeName,
+          fields: ['formattedAddress', 'rating', 'userRatingCount',
+                   'internationalPhoneNumber', 'regularOpeningHours',
+                   'currentOpeningHours', 'photos', 'location',
+                   'websiteUri', 'editorialSummary', 'priceLevel']
+        };
+        // Bias search toward the stop's coordinates (5 km radius) so we get
+        // the right branch, not a same-named place on another continent.
+        if (lat != null && lng != null && !isNaN(lat) && !isNaN(lng)) {
+          req.locationBias = { center: { lat: lat, lng: lng }, radius: 5000 };
+        }
+
+        google.maps.places.Place.searchByText(req).then(function(result) {
+          if (done) return;
+          var places = result.places;
+          if (!places || places.length === 0) {
+            console.log('getPlaceDetails: 0 results for:', placeName);
+            finish(null);
+            return;
           }
-        );
-      } catch (e) { callback(null); }
+          var place = places[0];
+
+          var photoUrls = [];
+          try {
+            if (place.photos && place.photos.length > 0) {
+              var limit = Math.min(place.photos.length, 6);
+              for (var pi = 0; pi < limit; pi++) {
+                try {
+                  var u = place.photos[pi].getURI({ maxWidth: 900, maxHeight: 600 });
+                  if (u) photoUrls.push(u);
+                } catch(_) {}
+              }
+            }
+          } catch(e) {
+            console.warn('getPlaceDetails: photo URI error:', e.message || e);
+          }
+
+          var isOpen = null;
+          var weekdayHours = null;
+          try {
+            var hours = place.currentOpeningHours || place.regularOpeningHours;
+            if (hours) {
+              if (typeof hours.isOpen === 'function') isOpen = hours.isOpen();
+              if (hours.weekdayDescriptions) weekdayHours = hours.weekdayDescriptions;
+            }
+          } catch(_) {}
+
+          var website = null;
+          try { website = place.websiteURI || place.websiteUri || null; } catch(_) {}
+
+          var summary = null;
+          try {
+            if (place.editorialSummary && place.editorialSummary.text)
+              summary = place.editorialSummary.text;
+          } catch(_) {}
+
+          var price = null;
+          try { price = place.priceLevel || null; } catch(_) {}
+
+          finish(JSON.stringify({
+            address:          place.formattedAddress || null,
+            rating:           place.rating || null,
+            userRatingsTotal: place.userRatingCount || null,
+            phone:            place.internationalPhoneNumber || null,
+            isOpen:           isOpen,
+            photoUrl:         photoUrls.length > 0 ? photoUrls[0] : null,
+            photoUrls:        photoUrls,
+            weekdayHours:     weekdayHours,
+            website:          website,
+            editorialSummary: summary,
+            priceLevel:       price
+          }));
+        }).catch(function(e) {
+          console.error('getPlaceDetails error:', e.message || e);
+          finish(null);
+        });
+      });
     };
 
-    // Google Places Text Search — most accurate for real business POIs.
+    // Google Places Text Search (new API) — used for geocoding waypoints.
     function placesTextSearch(name, bbox) {
       return new Promise(function(resolve) {
-        try {
-          var svc = getPlacesService();
-          if (!svc) { resolve(null); return; }
-          var req = { query: name, fields: ['geometry'] };
-          if (bbox) {
-            req.bounds = new google.maps.LatLngBounds(
-              { lat: bbox.minLat, lng: bbox.minLng },
-              { lat: bbox.maxLat, lng: bbox.maxLng }
-            );
+        withMaps(function() {
+          if (!window.google || !google.maps.places ||
+              typeof google.maps.places.Place.searchByText !== 'function') {
+            resolve(null); return;
           }
-          svc.textSearch(req, function(results, status) {
-            if (status === google.maps.places.PlacesServiceStatus.OK && results && results[0]) {
-              var loc = results[0].geometry.location;
-              var rlat = loc.lat(), rlng = loc.lng();
-              resolve(inBbox(rlat, rlng, bbox) ? { lat: rlat, lng: rlng } : null);
-            } else {
-              resolve(null);
-            }
-          });
-        } catch (_) { resolve(null); }
+          var req = { textQuery: name, fields: ['location'] };
+          if (bbox) {
+            // locationRestriction (hard bound) prevents drifting to same-named
+            // places outside the route corridor. The bbox already has a generous
+            // buffer, so valid stops are never excluded.
+            req.locationRestriction = {
+              south: bbox.minLat, west: bbox.minLng,
+              north: bbox.maxLat, east: bbox.maxLng
+            };
+          }
+          google.maps.places.Place.searchByText(req).then(function(result) {
+            var places = result.places;
+            if (!places || places.length === 0) { resolve(null); return; }
+            var loc = places[0].location;
+            if (!loc) { resolve(null); return; }
+            var rlat = loc.lat(), rlng = loc.lng();
+            resolve(inBbox(rlat, rlng, bbox) ? { lat: rlat, lng: rlng } : null);
+          }).catch(function() { resolve(null); });
+        });
       });
     }
 
@@ -232,22 +342,27 @@
           var verifiedStops = [];
           for (var i = 0; i < stops.length; i++) {
             var stop = stops[i];
-            var isEndpoint = stop.type === 'start' || stop.type === 'end';
 
-            var geo = null;
-            if (!isEndpoint) {
-              // Waypoints: geocode within route bounding box for accuracy
-              geo = await geocodeByName(stop.name, midLat, midLng, routeBbox);
-            } else {
-              // Endpoints: geocode without bbox restriction
-              geo = await geocodeByName(stop.name, null, null, null);
+            // START stop: always trust the provided GPS coordinates.
+            // These were set from the user's exact device location — never overwrite them.
+            if (stop.type === 'start') {
+              verifiedStops.push({
+                name: stop.name, type: stop.type,
+                description: stop.description, detour: stop.detour || 'None',
+                lat: stop.lat, lng: stop.lng
+              });
+              continue;
             }
 
+            // END stop: geocode destination name but fall back to AI coords.
+            // WAYPOINTS: geocode within route bounding box for accuracy.
+            var geo = (stop.type === 'end')
+              ? await geocodeByName(stop.name, null, null, null)
+              : await geocodeByName(stop.name, midLat, midLng, routeBbox);
+
             verifiedStops.push({
-              name: stop.name,
-              type: stop.type,
-              description: stop.description,
-              detour: stop.detour || 'None',
+              name: stop.name, type: stop.type,
+              description: stop.description, detour: stop.detour || 'None',
               lat: geo ? geo.lat : stop.lat,
               lng: geo ? geo.lng : stop.lng
             });
@@ -268,21 +383,55 @@
     };
 
     // Speech recognition
+    window._currentRecognition = null;
+
     window.startSpeechRecognition = function(onResult, onEnd) {
+      // Abort any previous session before starting a new one
+      if (window._currentRecognition) {
+        try { window._currentRecognition.abort(); } catch(e) {}
+        window._currentRecognition = null;
+      }
+
       var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { onEnd('not-supported'); return null; }
+      if (!SR) { onEnd('not-supported'); return; }
+
       var r = new SR();
       r.lang = 'en-US';
+      r.continuous = false;
       r.interimResults = false;
       r.maxAlternatives = 1;
-      r.onresult = function(e) { onResult(e.results[0][0].transcript); };
-      r.onerror  = function(e) { onEnd(e.error); };
-      r.onend    = function()  { onEnd(''); };
+
+      // Guard: onerror + onend both fire on abort/error — only let one through.
+      var done = false;
+      function finish(fn) {
+        if (done) return;
+        done = true;
+        window._currentRecognition = null;
+        fn();
+      }
+
+      r.onresult = function(e) {
+        finish(function() { onResult(e.results[0][0].transcript); });
+      };
+      r.onerror = function(e) {
+        // 'aborted' fires when we called stopSpeechRecognition — treat as clean stop.
+        if (e.error === 'aborted') { finish(function() { onEnd(''); }); return; }
+        finish(function() { onEnd(e.error); });
+      };
+      r.onend = function() {
+        finish(function() { onEnd(''); });
+      };
+
+      window._currentRecognition = r;
       r.start();
-      return r;
     };
-    window.stopSpeechRecognition = function(r) {
-      if (r) try { r.abort(); } catch(e) {}
+
+    window.stopSpeechRecognition = function() {
+      if (window._currentRecognition) {
+        var r = window._currentRecognition;
+        window._currentRecognition = null;
+        try { r.abort(); } catch(e) {}
+      }
     };
   </script>
   <script>

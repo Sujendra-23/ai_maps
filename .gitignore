@@ -1,3 +1,17 @@
+# Secrets — never commit these
+.env
+web/config.js
+
+# macOS extended-attribute sidecar files
+._*
+.DS_Store
+
+# Local Claude Code settings (machine-specific)
+.claude/settings.local.json
+
+# Wrangler (Cloudflare Worker) local cache — contains account ID / email
+worker/.wrangler/
+
 # Miscellaneous
 *.class
 *.log
@@ -43,3 +57,4 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+node_modules

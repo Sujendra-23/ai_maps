@@ -13,7 +13,16 @@ class _FakeClaudeService extends ClaudeService {
   Exception? error;
 
   @override
-  Future<RoutePlan> planRoute(String _, {double? lat, double? lng}) async {
+  Future<RoutePlan> planRoute(
+    String _,
+    {
+      double? lat,
+      double? lng,
+      List<Map<String, String>> history = const [],
+      RoutePlan? currentRoute,
+      String preferencesContext = '',
+    }
+  ) async {
     if (error != null) throw error!;
     return result!;
   }

@@ -87,14 +87,17 @@ class _StopInfoCardState extends State<StopInfoCard> {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
                   margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: _pressed ? AppColors.border : AppColors.card,
+                    color: Color.alphaBlend(
+                      widget.stop.color.withOpacity(_pressed ? 0.10 : 0.06),
+                      AppColors.card,
+                    ),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: _pressed
-                          ? widget.stop.color.withOpacity(0.4)
-                          : AppColors.border,
+                          ? widget.stop.color.withOpacity(0.45)
+                          : widget.stop.color.withOpacity(0.2),
+                      width: _pressed ? 1.5 : 1,
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -104,84 +107,111 @@ class _StopInfoCardState extends State<StopInfoCard> {
                       ),
                     ],
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.stop.name,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  color: AppColors.text),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(15.5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Left accent bar
+                        Container(
+                          width: 4,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                widget.stop.color,
+                                widget.stop.color.withOpacity(0.5),
+                              ],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              widget.stop.description,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
-                                  height: 1.4),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  widget.stop.color,
-                                  widget.stop.color.withOpacity(0.75)
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: widget.stop.color.withOpacity(0.3),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.stop.name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14,
+                                            color: AppColors.text),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        widget.stop.description,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.textMuted,
+                                            height: 1.4),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            widget.stop.color,
+                                            widget.stop.color.withOpacity(0.75)
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: widget.stop.color.withOpacity(0.3),
+                                            blurRadius: 6,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Text(
+                                        widget.stop.label.toUpperCase(),
+                                        style: const TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                            letterSpacing: 0.5),
+                                      ),
+                                    ),
+                                    if (widget.stop.detour != null &&
+                                        widget.stop.detour != 'None') ...[
+                                      const SizedBox(height: 5),
+                                      Row(
+                                        children: [
+                                          Icon(Icons.alt_route_rounded,
+                                              size: 10, color: Colors.orange.shade400),
+                                          const SizedBox(width: 3),
+                                          Text(widget.stop.detour!,
+                                              style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.orange.shade400,
+                                                  fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ],
+                                    const SizedBox(height: 6),
+                                    const Icon(Icons.chevron_right_rounded,
+                                        size: 16, color: AppColors.textDim),
+                                  ],
                                 ),
                               ],
                             ),
-                            child: Text(
-                              widget.stop.label.toUpperCase(),
-                              style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  letterSpacing: 0.5),
-                            ),
                           ),
-                          if (widget.stop.detour != null &&
-                              widget.stop.detour != 'None') ...[
-                            const SizedBox(height: 5),
-                            Row(
-                              children: [
-                                Icon(Icons.alt_route_rounded,
-                                    size: 10, color: Colors.orange.shade400),
-                                const SizedBox(width: 3),
-                                Text(widget.stop.detour!,
-                                    style: TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.orange.shade400,
-                                        fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 6),
-                          const Icon(Icons.chevron_right_rounded,
-                              size: 16, color: AppColors.textDim),
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
