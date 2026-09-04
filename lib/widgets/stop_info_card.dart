@@ -20,7 +20,14 @@ class _StopInfoCardState extends State<StopInfoCard> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label:
+          'Stop ${widget.index + 1}: ${widget.stop.name}, ${widget.stop.label}. ${widget.stop.description}',
+      hint: 'Double tap for details',
+      onTap: () => StopDetailSheet.show(context, widget.stop),
+      child: GestureDetector(
       onTap: () => StopDetailSheet.show(context, widget.stop),
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -218,6 +225,7 @@ class _StopInfoCardState extends State<StopInfoCard> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

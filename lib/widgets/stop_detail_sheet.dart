@@ -257,30 +257,40 @@ class _StopDetailSheetState extends State<StopDetailSheet> {
                               if (_rating != null) ...[
                                 const SizedBox(height: 6),
                                 Row(children: [
-                                  // Star rating bar
-                                  ...List.generate(5, (i) {
-                                    final filled = i < _rating!.floor();
-                                    final half = !filled && i < _rating!;
-                                    return Icon(
-                                      half ? Icons.star_half_rounded : Icons.star_rounded,
-                                      size: 14,
-                                      color: filled || half
-                                          ? Colors.amber.shade400
-                                          : AppColors.border,
-                                    );
-                                  }),
-                                  const SizedBox(width: 5),
-                                  Text(_rating!.toStringAsFixed(1),
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.amber.shade300,
-                                          fontWeight: FontWeight.w700)),
-                                  if (_ratingCount != null) ...[
-                                    const SizedBox(width: 4),
-                                    Text('(${_ratingCount!})',
-                                        style: const TextStyle(
-                                            fontSize: 11, color: AppColors.textDim)),
-                                  ],
+                                  Semantics(
+                                    label: 'Rated ${_rating!.toStringAsFixed(1)} out of 5 stars'
+                                        '${_ratingCount != null ? ' from $_ratingCount reviews' : ''}',
+                                    excludeSemantics: true,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        // Star rating bar
+                                        ...List.generate(5, (i) {
+                                          final filled = i < _rating!.floor();
+                                          final half = !filled && i < _rating!;
+                                          return Icon(
+                                            half ? Icons.star_half_rounded : Icons.star_rounded,
+                                            size: 14,
+                                            color: filled || half
+                                                ? Colors.amber.shade400
+                                                : AppColors.border,
+                                          );
+                                        }),
+                                        const SizedBox(width: 5),
+                                        Text(_rating!.toStringAsFixed(1),
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.amber.shade300,
+                                                fontWeight: FontWeight.w700)),
+                                        if (_ratingCount != null) ...[
+                                          const SizedBox(width: 4),
+                                          Text('(${_ratingCount!})',
+                                              style: const TextStyle(
+                                                  fontSize: 11, color: AppColors.textDim)),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
                                   if (_priceLevel != null) ...[
                                     const SizedBox(width: 10),
                                     Text(_priceLevelLabel(_priceLevel!),
@@ -515,17 +525,28 @@ class _PhotoCarouselState extends State<_PhotoCarousel> {
                 .animate(onPlay: (c) => c.repeat(reverse: true))
                 .shimmer(duration: 1200.ms, color: AppColors.border.withOpacity(0.5))
           else if (hasPhotos)
-            PageView.builder(
-              controller: _pageCtrl,
-              itemCount: widget.photoUrls.length,
-              onPageChanged: (i) => setState(() => _page = i),
-              itemBuilder: (_, i) => _NetImg(
-                url: widget.photoUrls[i],
-                stop: widget.stop,
+            Semantics(
+              label: 'Photo ${_page + 1} of ${widget.photoUrls.length} of ${widget.stop.name}',
+              image: true,
+              child: PageView.builder(
+                controller: _pageCtrl,
+                itemCount: widget.photoUrls.length,
+                onPageChanged: (i) => setState(() => _page = i),
+                itemBuilder: (_, i) => ExcludeSemantics(
+                  child: _NetImg(
+                    url: widget.photoUrls[i],
+                    stop: widget.stop,
+                  ),
+                ),
               ),
             )
           else
-            _GradientPlaceholder(stop: widget.stop),
+            Semantics(
+              label: 'No photo available for ${widget.stop.name}',
+              child: ExcludeSemantics(
+                child: _GradientPlaceholder(stop: widget.stop),
+              ),
+            ),
 
           // Bottom gradient
           Positioned(
@@ -716,7 +737,12 @@ class _HoursSectionState extends State<_HoursSection> {
       child: Column(
         children: [
           // Header row — tap to expand/collapse
-          GestureDetector(
+          Semantics(
+            button: true,
+            expanded: _expanded,
+            label: 'Opening hours',
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _expanded = !_expanded),
             child: Padding(
@@ -750,6 +776,7 @@ class _HoursSectionState extends State<_HoursSection> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
           // Expandable schedule
@@ -849,7 +876,13 @@ class _WebsiteButtonState extends State<_WebsiteButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      link: true,
+      excludeSemantics: true,
+      label: 'Open website $_displayUrl',
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -891,6 +924,7 @@ class _WebsiteButtonState extends State<_WebsiteButton> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -979,7 +1013,11 @@ class _CloseButtonState extends State<_CloseButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Close',
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -997,6 +1035,7 @@ class _CloseButtonState extends State<_CloseButton> {
           child: const Icon(Icons.close_rounded,
               color: AppColors.textMuted, size: 18),
         ),
+      ),
       ),
     );
   }
@@ -1016,7 +1055,10 @@ class _OpenMapsButtonState extends State<_OpenMapsButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -1054,6 +1096,7 @@ class _OpenMapsButtonState extends State<_OpenMapsButton> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

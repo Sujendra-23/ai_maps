@@ -168,7 +168,12 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                   children: [
                     // Handle — Listener bypasses the gesture arena so
                     // DraggableScrollableSheet's drag recognizer can't steal the tap.
-                    Listener(
+                    Semantics(
+                      button: true,
+                      label: 'Resize chat panel',
+                      hint: 'Double tap to expand or collapse',
+                      onTap: _toggleSheet,
+                      child: Listener(
                       behavior: HitTestBehavior.opaque,
                       onPointerDown: (e) => _handleTapDown = e.position,
                       onPointerUp: (e) {
@@ -205,6 +210,7 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                                 .shimmer(duration: 2400.ms, color: Colors.white.withOpacity(0.5)),
                           ),
                         ),
+                      ),
                       ),
                     ),
                     // Body — LayoutBuilder measures real available pixels so we
@@ -382,7 +388,10 @@ class _PulsingDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Semantics(
+      liveRegion: true,
+      label: 'Assistant is typing',
+      child: Row(
       mainAxisSize: MainAxisSize.min,
       children: List.generate(
         3,
@@ -395,6 +404,7 @@ class _PulsingDot extends StatelessWidget {
         )
             .animate(onPlay: (c) => c.repeat(reverse: true), delay: (i * 200).ms)
             .scaleXY(begin: 0.4, end: 1.1, duration: 560.ms, curve: Curves.easeInOut),
+      ),
       ),
     );
   }
@@ -415,7 +425,10 @@ class _NewTripButtonState extends State<_NewTripButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -443,6 +456,7 @@ class _NewTripButtonState extends State<_NewTripButton> {
             ],
           ),
         ),
+      ),
       ),
     ).animate().fadeIn();
   }
@@ -768,7 +782,10 @@ class _TipChipState extends State<_TipChip> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      onTap: () => widget.onTap(widget.tip.$1),
+      child: GestureDetector(
       onTap: () => widget.onTap(widget.tip.$1),
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -823,6 +840,7 @@ class _TipChipState extends State<_TipChip> {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -835,7 +853,12 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return Semantics(
+      liveRegion: !message.isUser,
+      excludeSemantics: true,
+      label:
+          '${message.isUser ? 'You said' : 'Assistant said'}: ${message.text}',
+      child: Align(
       alignment: message.isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -911,7 +934,8 @@ class _Bubble extends StatelessWidget {
           begin: const Offset(0.90, 0.90),
           end: const Offset(1, 1),
           curve: Curves.easeOutBack,
-        );
+        ),
+    );
   }
 }
 
@@ -1026,6 +1050,7 @@ class _InputBarState extends State<_InputBar> {
           const SizedBox(width: 8),
           _IconButton(
             onTap: widget.isLoading ? null : widget.onMicTap,
+            semanticLabel: widget.isListening ? 'Stop voice input' : 'Start voice input',
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               width: 46,
@@ -1051,6 +1076,7 @@ class _InputBarState extends State<_InputBar> {
           const SizedBox(width: 8),
           _IconButton(
             onTap: widget.isLoading ? null : () => widget.onSend(),
+            semanticLabel: 'Send message',
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               width: 46,
@@ -1093,7 +1119,12 @@ class _InputBarState extends State<_InputBar> {
 class _IconButton extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
-  const _IconButton({required this.child, this.onTap});
+  final String semanticLabel;
+  const _IconButton({
+    required this.child,
+    required this.semanticLabel,
+    this.onTap,
+  });
 
   @override
   State<_IconButton> createState() => _IconButtonState();
@@ -1104,7 +1135,12 @@ class _IconButtonState extends State<_IconButton> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      enabled: widget.onTap != null,
+      label: widget.semanticLabel,
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: widget.onTap == null ? null : (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -1114,6 +1150,7 @@ class _IconButtonState extends State<_IconButton> {
         duration: const Duration(milliseconds: 100),
         curve: Curves.easeOut,
         child: widget.child,
+      ),
       ),
     );
   }

@@ -11,6 +11,7 @@ An AI-powered road trip planner and travel itinerary builder built with Flutter 
 - Map layers — satellite, terrain, hybrid, traffic overlay
 - Personalised suggestions based on your travel history
 - Google Sign-In with per-user trip storage in Firestore
+- Accessible UI — screen-reader labels on every interactive control, WCAG AA-compliant color contrast, and live-region announcements for AI chat replies
 
 ---
 

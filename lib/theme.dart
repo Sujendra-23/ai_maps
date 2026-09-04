@@ -14,7 +14,9 @@ class AppColors {
 
   static const text      = Color(0xFFF1F5F9);
   static const textMuted = Color(0xFF8B9FC7);
-  static const textDim   = Color(0xFF3D5880);
+  // Lightened from the original #3D5880 (contrast ratio ~2:1, fails WCAG AA)
+  // to meet the 4.5:1 minimum for normal text against all surface colors.
+  static const textDim   = Color(0xFF7592BD);
 
   static const darkMapStyle =
     '[{"elementType":"geometry","stylers":[{"color":"#080d1a"}]},'

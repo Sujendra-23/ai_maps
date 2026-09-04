@@ -134,31 +134,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       extendBodyBehindAppBar: true,
       body: Stack(
         children: [
-          GoogleMap(
-            initialCameraPosition: _defaultCamera,
-            onMapCreated: (c) async {
-              _mapController = c;
-              _applyMapStyle();
-              _blueDot ??= await _blueDotIcon();
-              _navArrow ??= await _arrowIcon();
-              _moveToUserLocation();
-            },
-            markers: _markers,
-            polylines: _polylines,
-            mapType: _mapType,
-            trafficEnabled: _trafficEnabled,
-            myLocationEnabled: false,
-            zoomControlsEnabled: true,
-            compassEnabled: true,
-            buildingsEnabled: true,
-            zoomGesturesEnabled: _mapGesturesEnabled,
-            scrollGesturesEnabled: _mapGesturesEnabled,
-            rotateGesturesEnabled: _mapGesturesEnabled,
-            tiltGesturesEnabled: _mapGesturesEnabled,
-            mapToolbarEnabled: false,
-            onTap: (_) {
-              if (_showMapTypes) setState(() => _showMapTypes = false);
-            },
+          Semantics(
+            label: hasRoute
+                ? 'Map showing your route with ${state.currentRoute!.stops.length} stops'
+                : 'Map centered on your current location',
+            child: GoogleMap(
+              initialCameraPosition: _defaultCamera,
+              onMapCreated: (c) async {
+                _mapController = c;
+                _applyMapStyle();
+                _blueDot ??= await _blueDotIcon();
+                _navArrow ??= await _arrowIcon();
+                _moveToUserLocation();
+              },
+              markers: _markers,
+              polylines: _polylines,
+              mapType: _mapType,
+              trafficEnabled: _trafficEnabled,
+              myLocationEnabled: false,
+              zoomControlsEnabled: true,
+              compassEnabled: true,
+              buildingsEnabled: true,
+              zoomGesturesEnabled: _mapGesturesEnabled,
+              scrollGesturesEnabled: _mapGesturesEnabled,
+              rotateGesturesEnabled: _mapGesturesEnabled,
+              tiltGesturesEnabled: _mapGesturesEnabled,
+              mapToolbarEnabled: false,
+              onTap: (_) {
+                if (_showMapTypes) setState(() => _showMapTypes = false);
+              },
+            ),
           ),
           Positioned(
             top: 0,
@@ -593,7 +598,11 @@ class _SignInButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Sign in with Google',
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -630,6 +639,7 @@ class _SignInButton extends StatelessWidget {
           ],
         ),
       ),
+      ),
     ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
   }
 }
@@ -651,7 +661,11 @@ class _AvatarButton extends StatelessWidget {
                 : '?')
         .toUpperCase();
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Account menu for ${displayName ?? email ?? 'signed-in user'}',
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         width: 36,
@@ -681,6 +695,7 @@ class _AvatarButton extends StatelessWidget {
               )
             : null,
       ),
+      ),
     ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
   }
 }
@@ -691,7 +706,11 @@ class _ItineraryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Open itinerary planner',
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(10),
@@ -709,6 +728,7 @@ class _ItineraryButton extends StatelessWidget {
         child: const Icon(Icons.calendar_month_rounded,
             size: 18, color: Color(0xFFBBB3FF)),
       ),
+      ),
     ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
   }
 }
@@ -720,7 +740,12 @@ class _LayersButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      selected: active,
+      label: active ? 'Hide map type options' : 'Show map type options',
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -748,6 +773,7 @@ class _LayersButton extends StatelessWidget {
         child: Icon(Icons.layers_rounded,
             size: 18,
             color: active ? Colors.white : AppColors.primaryLight),
+      ),
       ),
     ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
   }
@@ -829,7 +855,12 @@ class _MapTypePanel extends StatelessWidget {
             children: _types.asMap().entries.map((entry) {
               final t = entry.value;
               final isSelected = current == t.$1;
-              return GestureDetector(
+              return Semantics(
+                button: true,
+                selected: isSelected,
+                label: 'Show ${t.$2} map',
+                onTap: () => onSelect(t.$1),
+                child: GestureDetector(
                 onTap: () => onSelect(t.$1),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
@@ -1008,13 +1039,19 @@ class _MapTypePanel extends StatelessWidget {
                     .scale(
                         begin: const Offset(0.85, 0.85),
                         curve: Curves.easeOutBack),
+                ),
               );
             }).toList(),
           ),
           const SizedBox(height: 10),
           Divider(height: 1, thickness: 0.5, color: AppColors.divider),
           const SizedBox(height: 8),
-          GestureDetector(
+          Semantics(
+            button: true,
+            toggled: trafficEnabled,
+            label: 'Traffic overlay',
+            onTap: onTrafficToggle,
+            child: GestureDetector(
             onTap: onTrafficToggle,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1080,6 +1117,7 @@ class _MapTypePanel extends StatelessWidget {
                 ),
               ],
             ),
+            ),
           ),
         ],
       ),
@@ -1090,7 +1128,11 @@ class _MapTypePanel extends StatelessWidget {
 class _Logo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Semantics(
+      label: 'AIMaps',
+      header: true,
+      child: ExcludeSemantics(
+      child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -1138,6 +1180,8 @@ class _Logo extends StatelessWidget {
               .fadeOut(duration: 1400.ms),
         ],
       ),
+      ),
+      ),
     );
   }
 }
@@ -1148,7 +1192,11 @@ class _RecenterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: 'Recenter map',
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(10),
@@ -1165,6 +1213,7 @@ class _RecenterButton extends StatelessWidget {
         ),
         child: const Icon(Icons.center_focus_strong_rounded,
             size: 18, color: AppColors.primaryLight),
+      ),
       ),
     ).animate().fadeIn().scale(begin: const Offset(0.8, 0.8));
   }
@@ -1187,7 +1236,12 @@ class _NavButtonState extends State<_NavButton> {
     final activeColor =
         widget.isNavigating ? const Color(0xFFE53935) : const Color(0xFF1B6B3A);
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: widget.isNavigating ? 'Stop navigation' : 'Start navigation',
+      onTap: widget.onTap,
+      child: GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -1245,6 +1299,7 @@ class _NavButtonState extends State<_NavButton> {
               delay: widget.isNavigating ? 0.ms : 99999.ms,
               color: Colors.white.withOpacity(0.18),
             ),
+      ),
       ),
     );
   }

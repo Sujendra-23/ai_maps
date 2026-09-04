@@ -141,6 +141,7 @@ class _TopBar extends StatelessWidget {
             children: [
               IconButton(
                 onPressed: () => Navigator.pop(context),
+                tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back_ios_new_rounded,
                     color: AppColors.primaryLight, size: 18),
               ),
@@ -196,7 +197,11 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
               if (hasItinerary)
-                GestureDetector(
+                Semantics(
+                  button: true,
+                  label: 'Start new itinerary',
+                  onTap: onNew,
+                  child: GestureDetector(
                   onTap: onNew,
                   child: Container(
                     padding:
@@ -219,6 +224,7 @@ class _TopBar extends StatelessWidget {
                                 fontWeight: FontWeight.w600)),
                       ],
                     ),
+                  ),
                   ),
                 ).animate().fadeIn(),
             ],
@@ -455,7 +461,10 @@ class _SuggestionChipState extends State<_SuggestionChip> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      onTap: () => widget.onTap(widget.label),
+      child: GestureDetector(
       onTap: () => widget.onTap(widget.label),
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
@@ -511,6 +520,7 @@ class _SuggestionChipState extends State<_SuggestionChip> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -709,7 +719,13 @@ class _DaySelector extends StatelessWidget {
         itemCount: days.length,
         itemBuilder: (context, i) {
           final isSelected = i == selectedIndex;
-          return GestureDetector(
+          return Semantics(
+            button: true,
+            selected: isSelected,
+            excludeSemantics: true,
+            label: 'Day ${days[i].day}',
+            onTap: () => onSelect(i),
+            child: GestureDetector(
             onTap: () => onSelect(i),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -746,6 +762,7 @@ class _DaySelector extends StatelessWidget {
                   color: isSelected ? Colors.white : AppColors.textMuted,
                 ),
               ),
+            ),
             ),
           );
         },
@@ -923,7 +940,12 @@ class _ActivityTileState extends State<_ActivityTile> {
           ),
           // Activity card
           Expanded(
-            child: GestureDetector(
+            child: Semantics(
+              button: true,
+              expanded: _expanded,
+              hint: 'Double tap for details',
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: GestureDetector(
               onTap: () => setState(() => _expanded = !_expanded),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
@@ -1089,6 +1111,7 @@ class _ActivityTileState extends State<_ActivityTile> {
                 ),
               ),
             ),
+            ),
           ),
         ],
       ),
@@ -1134,7 +1157,12 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return Semantics(
+      liveRegion: !message.isUser,
+      excludeSemantics: true,
+      label:
+          '${message.isUser ? 'You said' : 'Assistant said'}: ${message.text}',
+      child: Align(
       alignment:
           message.isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -1212,7 +1240,8 @@ class _Bubble extends StatelessWidget {
     )
         .animate()
         .fadeIn(duration: 280.ms)
-        .slideY(begin: 0.15, end: 0, curve: Curves.easeOutCubic);
+        .slideY(begin: 0.15, end: 0, curve: Curves.easeOutCubic),
+    );
   }
 }
 
@@ -1221,7 +1250,10 @@ class _LoadingBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return Semantics(
+      liveRegion: true,
+      label: 'Assistant is typing',
+      child: Align(
       alignment: Alignment.centerLeft,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1268,6 +1300,7 @@ class _LoadingBubble extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     ).animate().fadeIn(duration: 250.ms);
   }
@@ -1374,7 +1407,12 @@ class _InputBarState extends State<_InputBar> {
             ),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
+          Semantics(
+            button: true,
+            enabled: !widget.isLoading,
+            label: 'Send message',
+            onTap: widget.isLoading ? null : () => widget.onSend(),
+            child: GestureDetector(
             onTap: widget.isLoading ? null : () => widget.onSend(),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -1410,6 +1448,7 @@ class _InputBarState extends State<_InputBar> {
                     : const Icon(Icons.send_rounded,
                         color: Colors.white, size: 18),
               ),
+            ),
             ),
           ),
         ],
